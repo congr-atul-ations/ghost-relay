@@ -49,11 +49,26 @@ template:
                     node:24-bookworm-slim node --test --test-reporter=junit \
                     --test-name-pattern="^grid $GRID_MODE\$" test/grid.test.js \
                     > "reports/grid-$GRID_MODE.xml"
+          - step:
+              name: Publish grid reports
+              identifier: Publish_Grid_Reports
+              type: Run
+              timeout: 1m
+              when:
+                stageStatus: All
+              spec:
+                shell: Sh
+                command: |-
+                  set -eu
+                  for mode in quick classic extended; do
+                    test -s "reports/grid-$mode.xml"
+                  done
+                  ls -l reports/grid-*.xml
                 reports:
                   type: JUnit
                   spec:
                     paths:
-                      - reports/grid-<+repeat.item>.xml
+                      - reports/grid-*.xml
           - step:
               name: Check the arcade HTTP contract
               identifier: Arcade_Contract
