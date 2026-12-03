@@ -1,0 +1,186 @@
+pipeline:
+  name: Ghost Relay AWS CI
+  identifier: Ghost_Relay_AWS_CI
+  projectIdentifier: ATTest
+  orgIdentifier: sandboxtraining
+  description: Verify on a self-managed EKS build pod, package and test on the self-managed EC2 Docker runner, and publish the tested ARM64 image on main.
+  tags:
+    app: ghost-relay
+  properties:
+    ci:
+      codebase:
+        connectorRef: congratulations
+        repoName: ghost-relay
+        build: <+input>
+  stages:
+    - stage:
+        name: Verify on Amazon EKS
+        identifier: Verify_EKS
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: CI_Overview_EKS
+              namespace: ci-overview-build
+              automountServiceAccountToken: false
+              nodeSelector:
+                workload: ci-build
+              os: Linux
+          execution:
+            steps:
+              - parallel:
+                  - step:
+                      name: Game tests
+                      identifier: Game_Tests
+                      type: Run
+                      timeout: 5m
+                      spec:
+                        connectorRef: atltvri
+                        image: node:24-bookworm-slim
+                        shell: Sh
+                        command: |
+                          mkdir -p reports
+                          node --test --test-reporter=junit test/game.test.js test/grid.test.js > reports/unit.xml
+                        reports:
+                          type: JUnit
+                          spec:
+                            paths:
+                              - reports/unit.xml
+                  - step:
+                      name: API and SQLite migration tests
+                      identifier: API_SQLite_Tests
+                      type: Run
+                      timeout: 5m
+                      spec:
+                        connectorRef: atltvri
+                        image: node:24-bookworm-slim
+                        shell: Sh
+                        command: |
+                          mkdir -p reports
+                          node --test --test-reporter=junit test/arcade.test.js > reports/integration.xml
+                        reports:
+                          type: JUnit
+                          spec:
+                            paths:
+                              - reports/integration.xml
+              - step:
+                  name: Start Arcade API
+                  identifier: Arcade_API
+                  type: Background
+                  spec:
+                    connectorRef: atltvri
+                    image: node:24-bookworm-slim
+                    shell: Sh
+                    envVariables:
+                      HOST: 127.0.0.1
+                      PORT: '18080'
+                      DB_PATH: /tmp/ghost-relay/arcade.db
+                    command: exec node server/index.js
+              - step:
+                  name: Check Arcade HTTP contract
+                  identifier: API_Contract
+                  type: Run
+                  timeout: 5m
+                  spec:
+                    connectorRef: atltvri
+                    image: node:24-bookworm-slim
+                    shell: Sh
+                    command: node scripts/check-arcade.mjs http://127.0.0.1:18080 create
+    - stage:
+        name: Package and smoke test on EC2
+        identifier: verify_and_package
+        type: CI
+        spec:
+          cloneCodebase: true
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Docker
+            spec: {}
+          execution:
+            steps:
+              - step:
+                  name: Enable ARM64 emulation
+                  identifier: enable_arm64_emulation
+                  type: Run
+                  timeout: 5m
+                  spec:
+                    shell: Sh
+                    command: |-
+                      set -eu
+                      if ! grep -qs '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+                        docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+                      fi
+              - step:
+                  name: Build arcade image
+                  identifier: build_frontend_image
+                  type: Run
+                  timeout: 15m
+                  spec:
+                    shell: Sh
+                    command: |-
+                      set -eu
+                      commit=$(git rev-parse HEAD)
+                      docker build --pull --progress=plain --platform linux/arm64 \
+                        --label "org.opencontainers.image.revision=$commit" \
+                        --label "org.opencontainers.image.source=https://github.com/congr-atul-ations/ghost-relay" \
+                        --tag "atltvri/ghost-relay:hrns-sha-$commit" .
+              - step:
+                  name: Smoke test container
+                  identifier: smoke_test_container
+                  type: Run
+                  timeout: 5m
+                  spec:
+                    shell: Sh
+                    command: |-
+                      set -eu
+                      image="atltvri/ghost-relay:hrns-sha-$(git rev-parse HEAD)"
+                      platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
+                      echo "Built platform: $platform"
+                      test "$platform" = linux/arm64
+                      ./scripts/smoke-image.sh "$image"
+              - step:
+                  name: Publish tested image to Docker Hub
+                  identifier: publish_tested_image
+                  type: Run
+                  timeout: 10m
+                  when:
+                    stageStatus: Success
+                    condition: <+pipeline.triggerType> == "WEBHOOK" && <+trigger.event> == "PUSH" && <+trigger.payload.ref> == "refs/heads/main"
+                  spec:
+                    shell: Sh
+                    envVariables:
+                      DOCKERHUB_TOKEN: <+secrets.getValue("docker-access")>
+                      EXPECTED_COMMIT: <+trigger.commitSha>
+                    command: |-
+                      set -eu
+                      commit=$(git rev-parse HEAD)
+                      test "$commit" = "$EXPECTED_COMMIT"
+                      export DOCKER_CONFIG=$(mktemp -d)
+                      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username atltvri --password-stdin
+                      RELEASE_IMAGE=$(sh scripts/push-tested-image.sh "atltvri/ghost-relay:hrns-sha-$commit")
+                      export RELEASE_IMAGE
+                    outputVariables:
+                      - name: RELEASE_IMAGE
+              - step:
+                  name: Record release digest
+                  identifier: record_release_digest
+                  type: Run
+                  timeout: 1m
+                  when:
+                    stageStatus: Success
+                    condition: <+pipeline.triggerType> == "WEBHOOK" && <+trigger.event> == "PUSH" && <+trigger.payload.ref> == "refs/heads/main"
+                  spec:
+                    shell: Sh
+                    envVariables:
+                      RELEASE_IMAGE: <+steps.publish_tested_image.output.outputVariables.RELEASE_IMAGE>
+                    command: |-
+                      set -eu
+                      test -n "$RELEASE_IMAGE"
+                      printf 'Source: %s\nImage: %s\n' "$(git rev-parse HEAD)" "$RELEASE_IMAGE"
+        delegateSelectors:
+          - ci-overview-vm

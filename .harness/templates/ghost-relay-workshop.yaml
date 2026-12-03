@@ -1,0 +1,128 @@
+template:
+  name: Ghost Relay workshop
+  identifier: Ghost_Relay_Workshop_Template
+  versionLabel: v1
+  type: Pipeline
+  spec:
+    properties:
+      ci:
+        codebase:
+          connectorRef: <+input>
+          repoName: <+input>
+          build: <+input>
+    variables:
+      - name: run_profile
+        type: String
+        value: <+input>
+      - name: dependency_fault
+        type: String
+        value: <+input>
+    stages:
+      - stage:
+          name: Verify game
+          identifier: Verify_Game
+          template:
+            templateRef: Ghost_Relay_Verify
+            versionLabel: v1
+      - stage:
+          name: Build theme
+          identifier: Build_Theme
+          type: CI
+          when:
+            pipelineStatus: Success
+            condition: '<+pipeline.variables.run_profile> == "full"'
+          strategy:
+            matrix:
+              theme: [green-screen, desert-run]
+              arch: [Amd64, Arm64]
+              maxConcurrency: 2
+          spec:
+            cloneCodebase: true
+            caching:
+              enabled: true
+              override: true
+              paths: [/harness/.npm-cache]
+              key: 'ghost-relay-node24-<+matrix.arch>-<+matrix.theme>-{{ checksum "package-lock.json" }}'
+            platform:
+              os: Linux
+              arch: '<+matrix.arch>'
+            runtime:
+              type: Cloud
+              spec:
+                imageName: ubuntu-24.04
+            execution:
+              steps:
+                - step:
+                    name: Install dependencies
+                    identifier: Install_Dependencies
+                    type: Run
+                    timeout: 5m
+                    spec:
+                      shell: Sh
+                      envVariables:
+                        BUILD_THEME: '<+matrix.theme>'
+                        BUILD_ARCH: '<+matrix.arch>'
+                        DEPENDENCY_FAULT: '<+pipeline.variables.dependency_fault>'
+                      command: |-
+                        set -eu
+                        if [ "$BUILD_THEME" = green-screen ] && [ "$BUILD_ARCH" = Amd64 ]; then
+                          case "$DEPENDENCY_FAULT" in
+                            once)
+                              if [ ! -f .ghost-relay-install-attempt ]; then
+                                touch .ghost-relay-install-attempt
+                                printf '%s\n' 'Workshop: first dependency install attempt failed.' >&2
+                                exit 1
+                              fi
+                              ;;
+                            always)
+                              printf '%s\n' 'Workshop: dependency install fails on every attempt.' >&2
+                              exit 1
+                              ;;
+                          esac
+                        fi
+                        docker run --rm --user "$(id -u):$(id -g)" \
+                          --env npm_config_cache=/app/.npm-cache --volume "$PWD:/app" --workdir /app \
+                          node:24-bookworm-slim npm ci --fetch-retries=0
+                    failureStrategies:
+                      - onFailure:
+                          errors: [AllErrors]
+                          action:
+                            type: Retry
+                            spec:
+                              retryCount: 2
+                              retryIntervals: [10s, 20s]
+                              onRetryFailure:
+                                action:
+                                  type: Abort
+                - step:
+                    name: Build and verify theme
+                    identifier: Build_And_Verify_Theme
+                    type: Run
+                    timeout: 5m
+                    spec:
+                      shell: Sh
+                      envVariables:
+                        GHOST_RELAY_THEME: '<+matrix.theme>'
+                        BUILD_ARCH: '<+matrix.arch>'
+                      command: |-
+                        set -eu
+                        case "$BUILD_ARCH:$(uname -m)" in
+                          Amd64:x86_64|Arm64:aarch64) ;;
+                          *) printf 'Unexpected runner for %s: %s\n' "$BUILD_ARCH" "$(uname -m)" >&2; exit 1 ;;
+                        esac
+                        docker run --rm --network none --user "$(id -u):$(id -g)" \
+                          --env GHOST_RELAY_THEME --volume "$PWD:/app" --workdir /app \
+                          node:24-bookworm-slim npm run build
+                        grep -Fq "data-theme=\"$GHOST_RELAY_THEME\"" dist/index.html
+                        printf 'Built %s on %s at %s\n' "$GHOST_RELAY_THEME" "$BUILD_ARCH" "$(git rev-parse HEAD)"
+                        sha256sum dist/index.html
+                - step:
+                    name: ARM64 green-screen canary
+                    identifier: Arm64_Green_Screen_Canary
+                    type: Run
+                    when:
+                      stageStatus: Success
+                      condition: '<+matrix.arch> == "Arm64" && <+matrix.theme> == "green-screen"'
+                    spec:
+                      shell: Sh
+                      command: printf '%s\n' 'ARM64 green-screen canary built successfully.'

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+reports/
+artifacts/
+data/
+.DS_Store
+*.tar.gz

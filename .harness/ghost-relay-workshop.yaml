@@ -1,0 +1,22 @@
+pipeline:
+  name: Ghost Relay workshop verification
+  identifier: Ghost_Relay_Workshop
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest
+  template:
+    templateRef: Ghost_Relay_Workshop_Template
+    versionLabel: v1
+    templateInputs:
+      properties:
+        ci:
+          codebase:
+            connectorRef: congratulations
+            repoName: ghost-relay
+            build: <+input>
+      variables:
+        - name: run_profile
+          type: String
+          value: <+input>.default(full).selectOneFrom(quick,full)
+        - name: dependency_fault
+          type: String
+          value: <+input>.default(none).selectOneFrom(none,once,always)

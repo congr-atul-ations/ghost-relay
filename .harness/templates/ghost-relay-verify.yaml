@@ -1,0 +1,76 @@
+template:
+  name: Ghost Relay verify
+  identifier: Ghost_Relay_Verify
+  versionLabel: v1
+  type: Stage
+  spec:
+    type: CI
+    spec:
+      cloneCodebase: true
+      platform:
+        os: Linux
+        arch: Amd64
+      runtime:
+        type: Cloud
+        spec:
+          imageName: ubuntu-24.04
+      execution:
+        steps:
+          - step:
+              name: Unit tests
+              identifier: Unit_Tests
+              template:
+                templateRef: Ghost_Relay_Unit_Test
+                versionLabel: v1
+          - step:
+              name: Check grid
+              identifier: Check_Grid
+              type: Run
+              timeout: 5m
+              strategy:
+                repeat:
+                  items: [quick, classic, extended]
+                  maxConcurrency: 2
+                  nodeName: '<+repeat.item>'
+              spec:
+                shell: Sh
+                envVariables:
+                  GRID_MODE: '<+repeat.item>'
+                command: |-
+                  set -eu
+                  case "$GRID_MODE" in
+                    quick|classic|extended) ;;
+                    *) printf 'Unknown grid: %s\n' "$GRID_MODE" >&2; exit 1 ;;
+                  esac
+                  mkdir -p reports
+                  docker run --rm --network none --volume "$PWD:/app:ro" --workdir /app \
+                    node:24-bookworm-slim node --test --test-reporter=junit \
+                    --test-name-pattern="^grid $GRID_MODE\$" test/grid.test.js \
+                    > "reports/grid-$GRID_MODE.xml"
+                reports:
+                  type: JUnit
+                  spec:
+                    paths:
+                      - 'reports/grid-<+repeat.item>.xml'
+          - step:
+              name: Start arcade for contract tests
+              identifier: Arcade_Service
+              type: Background
+              spec:
+                shell: Sh
+                command: |-
+                  exec docker run --rm -p 127.0.0.1:18080:8080 \
+                    --env HOST=0.0.0.0 --env DB_PATH=/tmp/ghost-relay/arcade.db \
+                    --volume "$PWD:/app:ro" --workdir /app \
+                    node:24-bookworm-slim node server/index.js
+          - step:
+              name: Verify ranked API contract
+              identifier: Arcade_Contract
+              type: Run
+              timeout: 2m
+              spec:
+                shell: Sh
+                command: |-
+                  set -eu
+                  docker run --rm -i --network host node:24-bookworm-slim \
+                    node --input-type=module - http://127.0.0.1:18080 create < scripts/check-arcade.mjs

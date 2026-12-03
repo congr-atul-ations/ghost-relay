@@ -1,0 +1,21 @@
+template:
+  name: Ghost Relay unit tests
+  identifier: Ghost_Relay_Unit_Test
+  versionLabel: v1
+  type: Step
+  spec:
+    type: Run
+    timeout: 5m
+    spec:
+      shell: Sh
+      command: |-
+        set -eu
+        mkdir -p reports
+        docker run --rm --network none --volume "$PWD:/app:ro" --workdir /app \
+          node:24-bookworm-slim node --test --test-reporter=junit test/game.test.js \
+          > reports/unit.xml
+      reports:
+        type: JUnit
+        spec:
+          paths:
+            - reports/unit.xml
