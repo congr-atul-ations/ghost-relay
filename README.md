@@ -88,7 +88,7 @@ Both pipelines run the game and API suites on Linux x86-64 runners and use QEMU 
 | Tests | Parallel game and database Run steps with separate JUnit reports | Test run with a downloadable JUnit artifact |
 | Build and verify | Docker CLI and a full-stack API and persistence smoke test | Docker Buildx action with GitHub cache, then the same smoke test |
 | Publish | SCM push to `main`, checked-out SHA match, project secret, and digest output variable | Push to `main`, repository secret, and digest in the execution summary |
-| Image tag | `hrns-sha-<commit>` | `gha-sha-<commit>` |
+| Image tag | `ghost-relay-hrns-sha-<commit>` | `ghost-relay-gha-sha-<commit>` |
 
 AT-Test stores its pipeline inline. The checked-in YAML is the repository definition for this release and must be saved in the sandbox to use it there. The release uses Docker CLI steps so it can build once, smoke-test the image, and then publish that same artifact. GitHub Actions uploads the tested image archive and publishes on `main` when its Docker Hub secret is configured.
 
@@ -99,10 +99,10 @@ To run a CI image on an Apple Silicon Mac, sign in to Docker Hub, then run this 
 commit=$(git rev-parse HEAD)
 docker run --rm --platform linux/arm64 -p 127.0.0.1:8080:8080 \
   --mount type=volume,src=ghost-relay-data,dst=/data \
-  "atltvri/ghost-relay:hrns-sha-$commit"
+  "atltvri/sample-app:ghost-relay-hrns-sha-$commit"
 ```
 
-Open http://127.0.0.1:8080. Use `gha-sha-<commit>` to try the equivalent GitHub Actions build.
+Open http://127.0.0.1:8080. Use `ghost-relay-gha-sha-<commit>` to try the equivalent GitHub Actions build.
 
 ## AWS self-managed execution
 
@@ -113,7 +113,7 @@ The [AWS CI pipeline](.harness/ghost-relay-aws.yaml) follows one commit through 
 | EKS `ci-overview` in `us-west-2` | Per-run build pod, namespace `ci-overview-build`, delegate tag `ci-overview-eks` | Dedicated VPC, namespace-scoped Delegate service account, build pod service account token disabled |
 | EC2 Docker runner, delegate tag `ci-overview-vm` | ARM64 image build and persistence smoke test | Dedicated instance with Systems Manager administration and no inbound rules |
 
-The AWS setup uses Kubernetes connector `CI_Overview_EKS`, GitHub connector `congratulations`, and the project Docker Hub connector `atltvri`. The release step uses the project's existing `docker-access` reference, which needs write permission on `atltvri/ghost-relay`. Configure a manual run first, then validate a PR trigger and a main push trigger. Learner drills can use [the original template-based workshop](.harness/ghost-relay-workshop.yaml) in the same project where Harness Cloud is available.
+The AWS setup uses Kubernetes connector `CI_Overview_EKS`, GitHub connector `congratulations`, and the project Docker Hub connector `atltvri`. The release step uses the project's existing `docker-access` reference, which needs write permission on the existing private `atltvri/sample-app` repository. CI-Overview uses its own `ghost-relay-hrns-sha-*` and `ghost-relay-gha-sha-*` tag prefixes. Configure a manual run first, then validate a PR trigger and a main push trigger. Learner drills can use [the original template-based workshop](.harness/ghost-relay-workshop.yaml) in the same project where Harness Cloud is available.
 
 ## Harness CI lab — Ship a Ghost Relay update
 
