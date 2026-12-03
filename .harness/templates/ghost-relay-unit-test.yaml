@@ -19,3 +19,5 @@ template:
         spec:
           paths:
             - reports/unit.xml
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest

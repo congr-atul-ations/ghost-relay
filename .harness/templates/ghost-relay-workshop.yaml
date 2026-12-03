@@ -25,33 +25,46 @@ template:
             templateRef: Ghost_Relay_Verify
             versionLabel: v1
       - stage:
-          name: Build theme
+          name: Build theme and architecture
           identifier: Build_Theme
           type: CI
           when:
             pipelineStatus: Success
-            condition: '<+pipeline.variables.run_profile> == "full"'
+            condition: <+pipeline.variables.run_profile> == "full"
           strategy:
             matrix:
-              theme: [green-screen, desert-run]
-              arch: [Amd64, Arm64]
+              theme:
+                - green-screen
+                - desert-run
               maxConcurrency: 2
+              target:
+                - amd64
+                - arm64
           spec:
             cloneCodebase: true
-            caching:
-              enabled: true
-              override: true
-              paths: [/harness/.npm-cache]
-              key: 'ghost-relay-node24-<+matrix.arch>-<+matrix.theme>-{{ checksum "package-lock.json" }}'
             platform:
               os: Linux
-              arch: '<+matrix.arch>'
+              arch: Amd64
             runtime:
-              type: Cloud
-              spec:
-                imageName: ubuntu-24.04
+              type: Docker
+              spec: {}
             execution:
               steps:
+                - step:
+                    name: Enable ARM64 emulation
+                    identifier: Prepare_Arm64
+                    type: Run
+                    timeout: 3m
+                    when:
+                      stageStatus: Success
+                      condition: <+matrix.target> == "arm64"
+                    spec:
+                      shell: Sh
+                      command: |
+                        set -eu
+                        if ! grep -qs '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+                          docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+                        fi
                 - step:
                     name: Install dependencies
                     identifier: Install_Dependencies
@@ -60,12 +73,12 @@ template:
                     spec:
                       shell: Sh
                       envVariables:
-                        BUILD_THEME: '<+matrix.theme>'
-                        BUILD_ARCH: '<+matrix.arch>'
-                        DEPENDENCY_FAULT: '<+pipeline.variables.dependency_fault>'
+                        BUILD_THEME: <+matrix.theme>
+                        DEPENDENCY_FAULT: <+pipeline.variables.dependency_fault>
+                        BUILD_TARGET: <+matrix.target>
                       command: |-
                         set -eu
-                        if [ "$BUILD_THEME" = green-screen ] && [ "$BUILD_ARCH" = Amd64 ]; then
+                        if [ "$BUILD_THEME" = green-screen ] && [ "$BUILD_TARGET" = amd64 ]; then
                           case "$DEPENDENCY_FAULT" in
                             once)
                               if [ ! -f .ghost-relay-install-attempt ]; then
@@ -80,17 +93,20 @@ template:
                               ;;
                           esac
                         fi
-                        docker run --rm --user "$(id -u):$(id -g)" \
-                          --env npm_config_cache=/app/.npm-cache --volume "$PWD:/app" --workdir /app \
+                        docker run --rm --platform "linux/$BUILD_TARGET" --user "$(id -u):$(id -g)" \
+                          --env npm_config_cache=/tmp/npm-cache --volume "$PWD:/app" --workdir /app \
                           node:24-bookworm-slim npm ci --fetch-retries=0
                     failureStrategies:
                       - onFailure:
-                          errors: [AllErrors]
+                          errors:
+                            - AllErrors
                           action:
                             type: Retry
                             spec:
                               retryCount: 2
-                              retryIntervals: [10s, 20s]
+                              retryIntervals:
+                                - 10s
+                                - 20s
                               onRetryFailure:
                                 action:
                                   type: Abort
@@ -102,19 +118,20 @@ template:
                     spec:
                       shell: Sh
                       envVariables:
-                        GHOST_RELAY_THEME: '<+matrix.theme>'
-                        BUILD_ARCH: '<+matrix.arch>'
-                      command: |-
+                        GHOST_RELAY_THEME: <+matrix.theme>
+                        BUILD_TARGET: <+matrix.target>
+                      command: |
                         set -eu
-                        case "$BUILD_ARCH:$(uname -m)" in
-                          Amd64:x86_64|Arm64:aarch64) ;;
-                          *) printf 'Unexpected runner for %s: %s\n' "$BUILD_ARCH" "$(uname -m)" >&2; exit 1 ;;
+                        case "$BUILD_TARGET" in
+                          amd64) expected=x64 ;;
+                          arm64) expected=arm64 ;;
+                          *) exit 1 ;;
                         esac
-                        docker run --rm --network none --user "$(id -u):$(id -g)" \
-                          --env GHOST_RELAY_THEME --volume "$PWD:/app" --workdir /app \
-                          node:24-bookworm-slim npm run build
+                        docker run --rm --network none --platform "linux/$BUILD_TARGET" --user "$(id -u):$(id -g)" \
+                          --env GHOST_RELAY_THEME --env EXPECTED_ARCH="$expected" --volume "$PWD:/app" --workdir /app \
+                          node:24-bookworm-slim sh -ec 'test "$(node -p process.arch)" = "$EXPECTED_ARCH"; npm run build'
                         grep -Fq "data-theme=\"$GHOST_RELAY_THEME\"" dist/index.html
-                        printf 'Built %s on %s at %s\n' "$GHOST_RELAY_THEME" "$BUILD_ARCH" "$(git rev-parse HEAD)"
+                        printf 'Built %s for linux/%s at %s\n' "$GHOST_RELAY_THEME" "$BUILD_TARGET" "$(git rev-parse HEAD)"
                         sha256sum dist/index.html
                 - step:
                     name: ARM64 green-screen canary
@@ -122,7 +139,11 @@ template:
                     type: Run
                     when:
                       stageStatus: Success
-                      condition: '<+matrix.arch> == "Arm64" && <+matrix.theme> == "green-screen"'
+                      condition: <+matrix.target> == "arm64" && <+matrix.theme> == "green-screen"
                     spec:
                       shell: Sh
                       command: printf '%s\n' 'ARM64 green-screen canary built successfully.'
+          delegateSelectors:
+            - ci-overview-vm
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest
