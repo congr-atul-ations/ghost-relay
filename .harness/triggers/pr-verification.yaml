@@ -1,0 +1,36 @@
+trigger:
+  name: PR verification
+  identifier: PR_Verification
+  enabled: true
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest
+  pipelineIdentifier: Ghost_Relay_AWS_CI
+  source:
+    type: Webhook
+    spec:
+      type: Github
+      spec:
+        type: PullRequest
+        spec:
+          connectorRef: congratulations
+          repoName: ghost-relay
+          autoAbortPreviousExecutions: true
+          payloadConditions:
+            - key: targetBranch
+              operator: Equals
+              value: main
+            - key: <+trigger.payload.pull_request.head.repo.full_name>
+              operator: Equals
+              value: congr-atul-ations/ghost-relay
+          headerConditions: []
+          actions: [Open, Reopen, Synchronize]
+  inputYaml: |
+    pipeline:
+      identifier: Ghost_Relay_AWS_CI
+      properties:
+        ci:
+          codebase:
+            build:
+              type: PR
+              spec:
+                number: <+trigger.prNumber>
