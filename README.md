@@ -106,14 +106,14 @@ Open http://127.0.0.1:8080. Use `ghost-relay-gha-sha-<commit>` to try the equiva
 
 ## AWS self-managed execution
 
-The [AWS CI pipeline](.harness/ghost-relay-aws.yaml) follows one commit through two runners in the **AT-Test** Sandbox Training project. The EKS stage checks the game, SQLite upgrades, and the API. The EC2 stage builds and verifies the full application image, then exports a registry digest for a successful push to main. GitHub Actions remains a reference for comparison.
+The [AWS CI pipeline](.harness/ghost-relay-aws.yaml) follows one commit through two runners in the **AT-Test** Sandbox Training project. The EKS stage checks the game, SQLite upgrades, and the API. The EC2 stage builds and verifies the full application image, then exports a registry digest for a successful push to main. GitHub Actions remains a reference for comparison. This project’s current CI license rejects the native Background Step. The EKS Run step starts the API in its own test container, waits for readiness, and cleans up the temporary database. The template exercise retains the native Background Step for entitled projects.
 
 | Runtime | Job | AWS access |
 | --- | --- | --- |
 | EKS `ci-overview` in `us-west-2` | Per-run build pod, namespace `ci-overview-build`, delegate tag `ci-overview-eks` | Dedicated VPC, namespace-scoped Delegate service account, build pod service account token disabled |
 | EC2 Docker runner, delegate tag `ci-overview-vm` | ARM64 image build and persistence smoke test | Dedicated instance with Systems Manager administration and no inbound rules |
 
-The AWS setup uses Kubernetes connector `CI_Overview_EKS`, GitHub connector `congratulations`, and the project Docker Hub connector `atltvri`. The release step uses the project's existing `docker-access` reference, which needs write permission on the existing private `atltvri/sample-app` repository. CI-Overview uses its own `ghost-relay-hrns-sha-*` and `ghost-relay-gha-sha-*` tag prefixes. Configure a manual run first, then validate a PR trigger and a main push trigger. Learner drills can use [the original template-based workshop](.harness/ghost-relay-workshop.yaml) in the same project where Harness Cloud is available.
+The AWS setup uses Kubernetes connector `CI_Overview_EKS`, GitHub connector `congratulations`, and the project Docker Hub connector `atltvri`. The release step uses the project's existing `docker-access` reference, which needs write permission on the existing private `atltvri/sample-app` repository. This lab uses its own `ghost-relay-hrns-sha-*` and `ghost-relay-gha-sha-*` tag prefixes. Configure a manual run first, then validate a PR trigger and a main push trigger. Learner drills can use [the original template-based workshop](.harness/ghost-relay-workshop.yaml) in the same project where Harness Cloud is available.
 
 ## Harness CI lab — Ship a Ghost Relay update
 

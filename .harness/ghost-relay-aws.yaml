@@ -66,19 +66,6 @@ pipeline:
                             paths:
                               - reports/integration.xml
               - step:
-                  name: Start Arcade API
-                  identifier: Arcade_API
-                  type: Background
-                  spec:
-                    connectorRef: atltvri
-                    image: node:24-bookworm-slim
-                    shell: Sh
-                    envVariables:
-                      HOST: 127.0.0.1
-                      PORT: '18080'
-                      DB_PATH: /tmp/ghost-relay/arcade.db
-                    command: exec node server/index.js
-              - step:
                   name: Check Arcade HTTP contract
                   identifier: API_Contract
                   type: Run
@@ -87,7 +74,7 @@ pipeline:
                     connectorRef: atltvri
                     image: node:24-bookworm-slim
                     shell: Sh
-                    command: node scripts/check-arcade.mjs http://127.0.0.1:18080 create
+                    command: sh scripts/run-arcade-contract.sh
     - stage:
         name: Package and smoke test on EC2
         identifier: verify_and_package
