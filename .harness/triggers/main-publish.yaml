@@ -1,0 +1,33 @@
+trigger:
+  name: Main publish
+  identifier: Main_Publish
+  enabled: true
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest
+  pipelineIdentifier: Ghost_Relay_AWS_CI
+  source:
+    type: Webhook
+    spec:
+      type: Github
+      spec:
+        type: Push
+        spec:
+          connectorRef: congratulations
+          repoName: ghost-relay
+          autoAbortPreviousExecutions: false
+          payloadConditions:
+            - key: targetBranch
+              operator: Equals
+              value: main
+          headerConditions: []
+          actions: []
+  inputYaml: |
+    pipeline:
+      identifier: Ghost_Relay_AWS_CI
+      properties:
+        ci:
+          codebase:
+            build:
+              type: branch
+              spec:
+                branch: main
