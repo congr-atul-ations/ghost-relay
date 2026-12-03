@@ -11,9 +11,8 @@ template:
         os: Linux
         arch: Amd64
       runtime:
-        type: Cloud
-        spec:
-          imageName: ubuntu-24.04
+        type: Docker
+        spec: {}
       execution:
         steps:
           - step:
@@ -29,13 +28,16 @@ template:
               timeout: 5m
               strategy:
                 repeat:
-                  items: [quick, classic, extended]
+                  items:
+                    - quick
+                    - classic
+                    - extended
                   maxConcurrency: 2
-                  nodeName: '<+repeat.item>'
+                  nodeName: <+repeat.item>
               spec:
                 shell: Sh
                 envVariables:
-                  GRID_MODE: '<+repeat.item>'
+                  GRID_MODE: <+repeat.item>
                 command: |-
                   set -eu
                   case "$GRID_MODE" in
@@ -51,26 +53,18 @@ template:
                   type: JUnit
                   spec:
                     paths:
-                      - 'reports/grid-<+repeat.item>.xml'
+                      - reports/grid-<+repeat.item>.xml
           - step:
-              name: Start arcade for contract tests
-              identifier: Arcade_Service
-              type: Background
-              spec:
-                shell: Sh
-                command: |-
-                  exec docker run --rm -p 127.0.0.1:18080:8080 \
-                    --env HOST=0.0.0.0 --env DB_PATH=/tmp/ghost-relay/arcade.db \
-                    --volume "$PWD:/app:ro" --workdir /app \
-                    node:24-bookworm-slim node server/index.js
-          - step:
-              name: Verify ranked API contract
+              name: Check the arcade HTTP contract
               identifier: Arcade_Contract
               type: Run
-              timeout: 2m
+              timeout: 3m
               spec:
                 shell: Sh
-                command: |-
-                  set -eu
-                  docker run --rm -i --network host node:24-bookworm-slim \
-                    node --input-type=module - http://127.0.0.1:18080 create < scripts/check-arcade.mjs
+                command: |
+                  docker run --rm --network none --volume "$PWD:/app:ro" --workdir /app \
+                    node:24-bookworm-slim sh scripts/run-arcade-contract.sh
+    delegateSelectors:
+      - ci-overview-vm
+  orgIdentifier: sandboxtraining
+  projectIdentifier: ATTest
